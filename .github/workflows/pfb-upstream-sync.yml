@@ -30,6 +30,7 @@ concurrency:
 
 env:
   UPSTREAM_REPO: BackplaneWorks/kistack
+  # a branch, or @latest-release: upstream's newest release tag
   UPSTREAM_BRANCH: main
   OUR_BRANCH: pfb/main
   # Paths whose upstream changes the PR body calls out (space-separated git pathspecs)
@@ -60,8 +61,15 @@ jobs:
           git config user.name "pfb-upstream-sync"
           git config user.email "pfb-upstream-sync@users.noreply.github.com"
           git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
-          git fetch --no-tags --filter=blob:none upstream "$UPSTREAM_BRANCH"
-          up="$(git rev-parse FETCH_HEAD)"
+          if [ "$UPSTREAM_BRANCH" = "@latest-release" ]; then
+            # follow upstream's releases, not its branch: the newest non-prerelease tag
+            UPSTREAM_BRANCH="$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq .tag_name)"
+            git fetch --no-tags --filter=blob:none upstream "refs/tags/${UPSTREAM_BRANCH}"
+          else
+            git fetch --no-tags --filter=blob:none upstream "$UPSTREAM_BRANCH"
+          fi
+          echo "UPSTREAM_BRANCH=$UPSTREAM_BRANCH" >> "$GITHUB_ENV"
+          up="$(git rev-parse 'FETCH_HEAD^{commit}')"
           if git merge-base --is-ancestor "$up" HEAD; then
             echo "Already contains upstream ${UPSTREAM_REPO}@${up}" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "state=current" >> "$GITHUB_OUTPUT"; exit 0
